@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: backupvault
       POSTGRES_USER: backupvault
-      POSTGRES_PASSWORD: change-me
+      POSTGRES_PASSWORD: superman@123
     ports: ["5432:5432"]
     volumes: [postgres_data:/var/lib/postgresql/data]
     healthcheck:
@@ -16,10 +16,10 @@ services:
   backend:
     build: ./backend
     environment:
-      DATABASE_URL: postgresql+psycopg://backupvault:change-me@db:5432/backupvault
-      SECRET_KEY: local-development-secret-change-this
+      DATABASE_URL: postgresql+psycopg://backupvault:superman@123@db:5432/backupvault
+      SECRET_KEY: ${SECRET_KEY}
       FRONTEND_URL: http://localhost:5173
-    ports: ["8000:8000"]
+    ports: ["8010:8010"]
     depends_on:
       db:
         condition: service_healthy
