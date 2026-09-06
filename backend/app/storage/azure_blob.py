@@ -32,7 +32,7 @@ class AzureBlobStorage:
         )
         return sas
 
-    def download_sas(self, blob_name: str, expiry_minutes: int = 10) -> str:
+    def download_sas(self, blob_name: str, expiry_minutes: int = 10, original_filename: str | None = None) -> str:
         now = datetime.now(timezone.utc)
         sas = generate_blob_sas(
             account_name=self.account_name,
@@ -40,6 +40,27 @@ class AzureBlobStorage:
             blob_name=blob_name,
             account_key=self.account_key,
             permission=BlobSasPermissions(read=True),
+            content_disposition=(f'attachment; filename="{original_filename.replace(chr(34), chr(39)).replace(chr(13), "").replace(chr(10), "")}"' if original_filename else None),
+            start=now - timedelta(minutes=1),
+            expiry=now + timedelta(minutes=expiry_minutes),
+        )
+        return sas
+
+    def preview_sas(self, blob_name: str, expiry_minutes: int, content_type: str) -> str:
+        """Read-only SAS for in-browser preview. Unlike download_sas, this
+        forces an 'inline' disposition and overrides the response
+        Content-Type so <img>/<video>/<audio>/<iframe> tags render the file
+        instead of the browser downloading it (uploads are stored as
+        application/octet-stream, which browsers otherwise refuse to render)."""
+        now = datetime.now(timezone.utc)
+        sas = generate_blob_sas(
+            account_name=self.account_name,
+            container_name=self.container,
+            blob_name=blob_name,
+            account_key=self.account_key,
+            permission=BlobSasPermissions(read=True),
+            content_disposition="inline",
+            content_type=content_type,
             start=now - timedelta(minutes=1),
             expiry=now + timedelta(minutes=expiry_minutes),
         )

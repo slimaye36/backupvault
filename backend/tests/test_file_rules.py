@@ -30,3 +30,35 @@ def test_filename_sanitization_removes_control_and_unsafe_characters():
 
 def test_extension_for_no_extension_is_empty():
     assert extension_for("README") == ""
+
+def test_file_api_response_ids_are_serialized_as_strings():
+    # Regression guard: database File.id is int while the API contract is str.
+    from app.models.file import File
+    from app.schemas.files import FileItemResponse
+    from datetime import datetime, timezone
+
+    record = File(
+        id=42,
+        user_id=7,
+        original_filename="photo.jpg",
+        extension=".jpg",
+        mime_type="image/jpeg",
+        category=FileCategory.PHOTOS,
+        size_bytes=123,
+        upload_status="completed",
+        created_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+    )
+    response = FileItemResponse(
+        id=str(record.id),
+        original_filename=record.original_filename,
+        extension=record.extension,
+        mime_type=record.mime_type,
+        category=record.category.value,
+        size_bytes=record.size_bytes,
+        checksum=record.checksum,
+        upload_status=record.upload_status.value,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+    )
+    assert response.id == "42"

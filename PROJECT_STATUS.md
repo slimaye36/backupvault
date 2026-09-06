@@ -2,6 +2,12 @@
 
 ## Phase 1 — Foundation + Authentication
 - Complete
+- Email verification implemented with single-use, hashed, expiring verification tokens
+- Production SMTP delivery implemented for verification and password-reset emails
+- Login now requires an active, verified account
+- Account deletion implemented, including Azure blob deletion before database deletion
+- One-time `python -m app.cli bootstrap-admin` command implemented; public registration remains USER-only
+- Existing pre-verification accounts are preserved as verified by migration 0003; all newly registered accounts require verification
 
 ## Phase 2 — Azure Blob Storage + Upload Authorization
 - Complete
@@ -37,7 +43,8 @@
 ### Remaining before public deployment
 - Configure production secrets and PostgreSQL credentials
 - Configure real frontend domain in CORS settings
-- Connect password-reset delivery to an email provider
+- Configure production SMTP delivery for verification/password reset
+- Configure the first administrator with the bootstrap command
 - Apply Nginx request/rate limits and HTTPS
 - Add production Docker/health/restart configuration
 - Add comprehensive integration tests against PostgreSQL/Azure test resources
@@ -45,6 +52,7 @@
 
 ## Phase 7 — Testing
 - In progress
+- Phase 1 account-flow unit/static validation added
 - Python source compilation verified
 - Test discovery/import path fixed with `backend/pytest.ini`
 - Added additional file-rule edge-case tests

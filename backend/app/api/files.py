@@ -11,12 +11,13 @@ from app.models import AuditAction
 from app.services.audit import write_audit
 from app.config.settings import settings
 from app.db import get_db
-from app.models.file import File, UploadStatus
+from app.models.file import File, FileCategory, UploadStatus
 from app.models.user import User
 from app.schemas.files import (
     FileDownloadResponse,
     FileItemResponse,
     FileListResponse,
+    FilePreviewResponse,
     UploadAuthorizationRequest,
     UploadAuthorizationResponse,
     UploadCompleteResponse,
@@ -24,6 +25,8 @@ from app.schemas.files import (
 from app.services.file_rules import (
     category_for_extension,
     extension_for,
+    mime_type_for_extension,
+    preview_kind_for_extension,
     sanitize_filename,
 )
 from app.storage.azure_blob import AzureBlobStorage
@@ -88,11 +91,26 @@ def authorize_upload(
     )
     db.add(record)
     db.flush()
-    write_audit(db, AuditAction.UPLOAD_AUTHORIZE, request, user_id=user.id, target_file_id=record.id, details={"category": category.value, "size_bytes": payload.size_bytes})
-    db.commit()
 
-    storage = get_storage()
-    sas = storage.upload_sas(blob_name, settings.azure_sas_upload_expire_minutes)
+    try:
+        storage = get_storage()
+        sas = storage.upload_sas(blob_name, settings.azure_sas_upload_expire_minutes)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Unable to prepare Azure upload")
+
+    write_audit(
+        db,
+        AuditAction.UPLOAD_AUTHORIZE,
+        request,
+        user_id=user.id,
+        target_file_id=record.id,
+        details={"category": category.value, "size_bytes": payload.size_bytes},
+    )
+    db.commit()
     url = f"{storage.blob_url(blob_name)}?{sas}"
 
     return UploadAuthorizationResponse(
@@ -159,13 +177,49 @@ def list_files(
         File.upload_status == UploadStatus.COMPLETED,
     )
     if category:
-        query = query.filter(File.category == category)
+        try:
+            category_enum = FileCategory(category.lower())
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid file category")
+        query = query.filter(File.category == category_enum)
 
     records = query.order_by(File.created_at.desc()).all()
-    return FileListResponse(
-        items=[FileItemResponse.model_validate(record) for record in records],
-        total=len(records),
-    )
+
+    def previewable_kind(record: File) -> str | None:
+        kind = preview_kind_for_extension(record.extension)
+        if kind == "text" and record.size_bytes > settings.max_text_preview_bytes:
+            return None
+        return kind
+
+    # A file is treated as a duplicate when another completed upload for this
+    # user shares the same content checksum (preferred, when available) or,
+    # failing that, the same filename + size combination.
+    signature_counts: dict[tuple, int] = {}
+    for record in records:
+        signature = (record.checksum,) if record.checksum else (record.original_filename.lower(), record.size_bytes)
+        signature_counts[signature] = signature_counts.get(signature, 0) + 1
+
+    items = []
+    for record in records:
+        signature = (record.checksum,) if record.checksum else (record.original_filename.lower(), record.size_bytes)
+        items.append(
+            FileItemResponse(
+                id=str(record.id),
+                original_filename=record.original_filename,
+                extension=record.extension,
+                mime_type=record.mime_type,
+                category=record.category.value,
+                size_bytes=record.size_bytes,
+                checksum=record.checksum,
+                upload_status=record.upload_status.value,
+                is_duplicate=signature_counts[signature] > 1,
+                preview_kind=previewable_kind(record),
+                created_at=record.created_at,
+                updated_at=record.updated_at,
+            )
+        )
+
+    return FileListResponse(items=items, total=len(items))
 
 
 @router.get("/{file_id}/download", response_model=FileDownloadResponse)
@@ -194,6 +248,41 @@ def authorize_download(
         file_id=str(record.id),
         download_url=f"{storage.blob_url(record.blob_name)}?{sas}",
         expires_in_seconds=settings.azure_sas_download_expire_minutes * 60,
+    )
+
+
+@router.get("/{file_id}/preview", response_model=FilePreviewResponse)
+def authorize_preview(
+    file_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    record = db.query(File).filter(
+        File.id == file_id,
+        File.user_id == user.id,
+        File.upload_status == UploadStatus.COMPLETED,
+    ).first()
+    if not record:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    kind = preview_kind_for_extension(record.extension)
+    if not kind:
+        raise HTTPException(status_code=400, detail="This file type doesn't support in-browser preview")
+    if kind == "text" and record.size_bytes > settings.max_text_preview_bytes:
+        raise HTTPException(status_code=400, detail="File is too large to preview; download it instead")
+
+    storage = get_storage()
+    mime_type = mime_type_for_extension(record.extension)
+    sas = storage.preview_sas(record.blob_name, settings.azure_sas_preview_expire_minutes, mime_type)
+    write_audit(db, AuditAction.DOWNLOAD_AUTHORIZE, request, user_id=user.id, target_file_id=record.id, details={"preview": True})
+    db.commit()
+    return FilePreviewResponse(
+        file_id=str(record.id),
+        preview_url=f"{storage.blob_url(record.blob_name)}?{sas}",
+        kind=kind,
+        mime_type=mime_type,
+        expires_in_seconds=settings.azure_sas_preview_expire_minutes * 60,
     )
 
 

@@ -1,6 +1,7 @@
 from fastapi import Request
 from sqlalchemy.orm import Session
 from app.models import AuditAction, AuditLog
+from app.utils.network import client_ip
 
 def write_audit(
     db: Session,
@@ -11,7 +12,7 @@ def write_audit(
     target_file_id: int | None = None,
     details: dict | None = None,
 ) -> None:
-    ip = request.client.host if request and request.client else None
+    ip = client_ip(request)
     ua = request.headers.get("user-agent") if request else None
     db.add(AuditLog(user_id=user_id, action=action, target_user_id=target_user_id,
                     target_file_id=target_file_id, ip_address=ip, user_agent=ua, details=details))

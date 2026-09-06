@@ -12,9 +12,6 @@ upload_status = sa.Enum("pending", "uploading", "completed", "failed", "cancelle
 
 def upgrade():
     bind = op.get_bind()
-    user_role.create(bind, checkfirst=True)
-    file_category.create(bind, checkfirst=True)
-    upload_status.create(bind, checkfirst=True)
     op.create_table(
         "users",
         sa.Column("id", sa.Integer(), primary_key=True),

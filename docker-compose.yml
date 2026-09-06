@@ -1,28 +1,35 @@
 services:
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: backupvault
-      POSTGRES_USER: backupvault
-      POSTGRES_PASSWORD: superman@123
-    ports: ["5432:5432"]
-    volumes: [postgres_data:/var/lib/postgresql/data]
-    healthcheck:
-      test: ["CMD-SHELL","pg_isready -U backupvault -d backupvault"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   backend:
     build: ./backend
+    # Backend is intentionally not published to the public interface.
+    # Host networking + 127.0.0.1 binding means it is reachable only from
+    # this machine; the host's Nginx (see deploy/nginx/) reverse-proxies to
+    # it over loopback and terminates TLS. See deploy/README.md.
+    network_mode: host
+    env_file:
+      - .env
     environment:
-      DATABASE_URL: postgresql+psycopg://backupvault:superman@123@db:5432/backupvault
-      SECRET_KEY: ${SECRET_KEY}
-      FRONTEND_URL: http://localhost:5173
-    ports: ["8010:8010"]
-    depends_on:
-      db:
-        condition: service_healthy
-
-volumes:
-  postgres_data:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+    command:
+      [
+        "uvicorn",
+        "app.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8012",
+        "--proxy-headers",
+        "--forwarded-allow-ips=127.0.0.1"
+      ]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8012/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

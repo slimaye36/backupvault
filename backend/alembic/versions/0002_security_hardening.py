@@ -27,7 +27,6 @@ def upgrade():
     op.create_index("ix_password_reset_tokens_user_id", "password_reset_tokens", ["user_id"])
     op.create_index("ix_password_reset_tokens_token_hash", "password_reset_tokens", ["token_hash"], unique=True)
     op.create_index("ix_password_reset_tokens_expires_at", "password_reset_tokens", ["expires_at"])
-    audit_action.create(op.get_bind(), checkfirst=True)
     op.create_table(
         "audit_logs",
         sa.Column("id", sa.Integer(), primary_key=True),

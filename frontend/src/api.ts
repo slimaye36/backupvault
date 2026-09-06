@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+export const API_URL = import.meta.env.VITE_API_URL || "";
 const TOKEN_KEY = "backupvault_access_token";
 
 export async function logout(): Promise<void> {
@@ -12,6 +12,22 @@ export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
 
+export function errorMessage(detail: unknown, fallback: string): string {
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail.map((item: any) => {
+      if (typeof item === "string") return item;
+      if (item && typeof item.msg === "string") return item.msg;
+      return "Invalid request";
+    }).filter(Boolean);
+    if (messages.length) return messages.join("; ");
+  }
+  if (detail && typeof detail === "object" && typeof (detail as any).message === "string") return (detail as any).message;
+  if (detail && typeof detail === "object" && typeof (detail as any).msg === "string") return (detail as any).msg;
+  // Never let a raw object/array reach the UI (it would render as "[object Object]").
+  return fallback;
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const headers = new Headers(options.headers);
@@ -23,7 +39,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     let detail = "Request failed";
     try {
       const body = await response.json();
-      detail = body.detail || detail;
+      detail = errorMessage(body.detail, detail);
     } catch {}
     throw new Error(detail);
   }
@@ -47,6 +63,18 @@ export type UploadResult = {
   error?: string;
 };
 
+
+
+export async function verifyEmail(token: string): Promise<{ message: string }> {
+  return request("/api/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) });
+}
+
+export async function resendVerification(email: string): Promise<{ message: string }> {
+  return request("/api/auth/resend-verification", { method: "POST", body: JSON.stringify({ email }) });
+}
+
+// Self-service account deletion has been removed: users cannot delete their
+// own accounts. Only an administrator can remove a user, via adminDeleteUser().
 
 export async function changePassword(current_password: string, new_password: string): Promise<void> {
   await request<void>("/api/auth/change-password", { method: "POST", body: JSON.stringify({ current_password, new_password }) });
@@ -110,6 +138,8 @@ export type StoredFile = {
   size_bytes: number;
   checksum: string | null;
   upload_status: string;
+  is_duplicate: boolean;
+  preview_kind: "image" | "video" | "audio" | "pdf" | "text" | null;
   created_at: string;
   updated_at: string;
 };
@@ -123,6 +153,22 @@ export async function authorizeDownload(fileId: string): Promise<{ download_url:
   return request(`/api/files/${encodeURIComponent(fileId)}/download`);
 }
 
+export type FilePreview = {
+  file_id: string;
+  preview_url: string;
+  kind: "image" | "video" | "audio" | "pdf" | "text";
+  mime_type: string;
+  expires_in_seconds: number;
+};
+
+export async function authorizePreview(fileId: string): Promise<FilePreview> {
+  return request(`/api/files/${encodeURIComponent(fileId)}/preview`);
+}
+
+export async function adminPreviewFile(fileId: string): Promise<FilePreview> {
+  return request(`/api/admin/files/${encodeURIComponent(fileId)}/preview`);
+}
+
 export async function deleteFile(fileId: string): Promise<void> {
   const token = getToken();
   const response = await fetch(`${API_URL}/api/files/${encodeURIComponent(fileId)}`, {
@@ -133,7 +179,7 @@ export async function deleteFile(fileId: string): Promise<void> {
     let detail = "Delete failed";
     try {
       const body = await response.json();
-      detail = body.detail || detail;
+      detail = errorMessage(body.detail, detail);
     } catch {}
     throw new Error(detail);
   }
@@ -159,9 +205,11 @@ export type AdminFile = {
   user_id: string;
   user_email: string;
   original_filename: string;
+  extension: string;
   category: string;
   size_bytes: number;
   upload_status: string;
+  preview_kind: "image" | "video" | "audio" | "pdf" | "text" | null;
   created_at: string;
 };
 
@@ -188,7 +236,7 @@ export async function resetAdminUserPassword(userId: string, newPassword: string
   });
   if (!response.ok) {
     let detail = "Password reset failed";
-    try { detail = (await response.json()).detail || detail; } catch {}
+    try { detail = errorMessage((await response.json()).detail, detail); } catch {}
     throw new Error(detail);
   }
 }
@@ -205,6 +253,19 @@ export async function adminDownloadFile(fileId: string): Promise<{ download_url:
   return request(`/api/admin/files/${encodeURIComponent(fileId)}/download`);
 }
 
+export async function adminDeleteUser(userId: string): Promise<void> {
+  const token = getToken();
+  const response = await fetch(`${API_URL}/api/admin/users/${encodeURIComponent(userId)}`, {
+    method: "DELETE",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    let detail = "User deletion failed";
+    try { detail = errorMessage((await response.json()).detail, detail); } catch {}
+    throw new Error(detail);
+  }
+}
+
 export async function adminDeleteFile(fileId: string): Promise<void> {
   const token = getToken();
   const response = await fetch(`${API_URL}/api/admin/files/${encodeURIComponent(fileId)}`, {
@@ -213,7 +274,7 @@ export async function adminDeleteFile(fileId: string): Promise<void> {
   });
   if (!response.ok) {
     let detail = "Delete failed";
-    try { detail = (await response.json()).detail || detail; } catch {}
+    try { detail = errorMessage((await response.json()).detail, detail); } catch {}
     throw new Error(detail);
   }
 }

@@ -17,14 +17,21 @@ class UserResponse(BaseModel):
     email: EmailStr
     role: str
     is_active: bool
+    is_verified: bool
     model_config = {"from_attributes": True}
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str = Field(min_length=8, max_length=128)
 
+class EmailRequest(BaseModel):
+    email: EmailStr
+
 class PasswordResetRequest(BaseModel):
     email: EmailStr
+
+class VerifyEmailRequest(BaseModel):
+    token: str = Field(min_length=32, max_length=256)
 
 class PasswordResetConfirmRequest(BaseModel):
     token: str = Field(min_length=32, max_length=256)

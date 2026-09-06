@@ -33,9 +33,11 @@ class AdminFileResponse(BaseModel):
     user_id: str
     user_email: str
     original_filename: str
+    extension: str
     category: str
     size_bytes: int
     upload_status: str
+    preview_kind: str | None = None
     created_at: datetime
 
 class AdminAuditResponse(BaseModel):
